@@ -12,3 +12,6 @@ env/
 
 # Local database and environment settings
 chahd.sqlite3
+
+# Secrets (SECRET_KEY, mots de passe de test) : jamais sur GitHub
+.env
