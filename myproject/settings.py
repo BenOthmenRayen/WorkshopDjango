@@ -10,6 +10,8 @@ For the full list of settings and their values, see
 https://docs.djangoproject.com/en/5.2/ref/settings/
 """
 
+import os
+from datetime import timedelta
 from pathlib import Path
 
 # Build paths inside the project like this: BASE_DIR / 'subdir'.
@@ -17,11 +19,29 @@ from pathlib import Path
 BASE_DIR = Path(__file__).resolve().parent.parent
 
 
+def _charger_env(fichier):
+    """Charge les variables du fichier .env (KEY=valeur) sans dépendance externe.
+
+    Le fichier .env n'est JAMAIS poussé sur GitHub (il est dans .gitignore) :
+    il contient la SECRET_KEY, qui signe les sessions, les jetons CSRF et les JWT.
+    """
+    if not fichier.exists():
+        return
+    for ligne in fichier.read_text(encoding='utf-8').splitlines():
+        ligne = ligne.strip()
+        if ligne and not ligne.startswith('#') and '=' in ligne:
+            cle, valeur = ligne.split('=', 1)
+            os.environ.setdefault(cle.strip(), valeur.strip().strip('"').strip("'"))
+
+
+_charger_env(BASE_DIR / '.env')
+
+
 # Quick-start development settings - unsuitable for production
 # See https://docs.djangoproject.com/en/5.2/howto/deployment/checklist/
 
 # la clé qui signe les sessions et les jetons CSRF. Elle doit rester secrète en production.
-SECRET_KEY = 'django-insecure-^5b@slyr-2a+74r9fnk6w(yj((3j&lgd1d%obv)x7^p#j=42)1'
+SECRET_KEY = os.environ.get('DJANGO_SECRET_KEY', 'dev-only-cle-a-remplacer-dans-le-fichier-env')
 
 # SECURITY WARNING: don't run with debug turned on in production!
 #affiche les pages d’erreur jaunes détaillées, comme le
@@ -43,6 +63,10 @@ INSTALLED_APPS = [
     'ExpeditionApp',
     'OffreApp',
     'VehiculesApp',
+    # API REST
+    'rest_framework',
+    'rest_framework.authtoken',  # table authtoken_token (Token DRF)
+    'django_filters',
 ]
 
 #Des couches que chaque requête traverse avant d’arriver à la vue
@@ -143,3 +167,37 @@ AUTH_USER_MODEL="EntrepriseApp.Utilisateur"
 LOGIN_URL = 'login'                        # où envoyer un visiteur non connecté
 LOGIN_REDIRECT_URL = 'expeditions:liste'   # où aller après une connexion réussie
 LOGOUT_REDIRECT_URL = 'expeditions:liste'  # où aller après une déconnexion
+
+
+# --- API REST (Django REST Framework) ---
+REST_FRAMEWORK = {
+    # Authentification : « qui es-tu ? ». L'ordre compte : DRF utilise le PREMIER
+    # authentifieur pour répondre à un anonyme. JWT / Token en tête -> 401 ;
+    # SessionAuthentication en tête -> 403.
+    'DEFAULT_AUTHENTICATION_CLASSES': [
+        'rest_framework_simplejwt.authentication.JWTAuthentication',
+        'rest_framework.authentication.TokenAuthentication',
+        'rest_framework.authentication.SessionAuthentication',
+        'rest_framework.authentication.BasicAuthentication',
+    ],
+    # Autorisation : premier verrou, un utilisateur authentifié partout
+    'DEFAULT_PERMISSION_CLASSES': [
+        'rest_framework.permissions.IsAuthenticated',
+    ],
+    # Filtres, recherche, tri et pagination
+    'DEFAULT_FILTER_BACKENDS': [
+        'django_filters.rest_framework.DjangoFilterBackend',
+        'rest_framework.filters.SearchFilter',
+        'rest_framework.filters.OrderingFilter',
+    ],
+    'DEFAULT_PAGINATION_CLASS': 'rest_framework.pagination.PageNumberPagination',
+    'PAGE_SIZE': 10,
+}
+
+# --- JWT (SimpleJWT) ---
+SIMPLE_JWT = {
+    'ACCESS_TOKEN_LIFETIME': timedelta(minutes=15),  # B1.8 : mettre timedelta(seconds=10) pour tester l'expiration
+    'REFRESH_TOKEN_LIFETIME': timedelta(days=1),
+    'USER_ID_FIELD': 'user_id',  # notre clé primaire n'est pas `id` : sans cette ligne -> erreur 500
+    'AUTH_HEADER_TYPES': ('Bearer',),
+}
